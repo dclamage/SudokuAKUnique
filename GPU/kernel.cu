@@ -2,6 +2,9 @@
 #include "cuda_runtime.h"
 #include "device_launch_parameters.h"
 
+#define NUM_UNIQUE_DIGITS 8
+#define DIGITS_PER_SOLUTION 81
+
 extern "C"
 {
 	__global__ void increment_if_unique(uint16_t *boards, uint32_t boards_offset, uint32_t num_boards, uint8_t *indices, uint32_t *counter, uint32_t num_counters)
@@ -13,10 +16,10 @@ extern "C"
 			return;
 		}
 
-		uint16_t *board = &boards[(board_idx + boards_offset) * 81];
-		uint8_t *index = &indices[counter_idx * 8];
+		uint16_t *board = &boards[(board_idx + boards_offset) * DIGITS_PER_SOLUTION];
+		uint8_t *index = &indices[counter_idx * NUM_UNIQUE_DIGITS];
 		uint16_t bits = 0x1ff;
-		for (int i = 0; i < 8; i++)
+		for (int i = 0; i < NUM_UNIQUE_DIGITS; i++)
 		{
 			bits &= board[index[i]];
 		}
@@ -35,7 +38,7 @@ extern "C"
 			return;
 		}
 
-		uint16_t *board = &boards[board_idx * 81];
+		uint16_t *board = &boards[board_idx * DIGITS_PER_SOLUTION];
 		uint32_t values = 0;
 		for (int i = 0; i < num_indices; i++)
 		{
@@ -46,7 +49,7 @@ extern "C"
 			return;
 		}
 
-		for (int cell_index = 0; cell_index < 81; cell_index++)
+		for (int cell_index = 0; cell_index < DIGITS_PER_SOLUTION; cell_index++)
 		{
 			uint16_t cell_value = board[cell_index];
 			if (cell_value & ~values)

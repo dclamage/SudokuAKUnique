@@ -1,3 +1,4 @@
+use std::fmt;
 use rand::Rng;
 
 const VALUE_SET: u32 = 1u32 << 31;
@@ -32,12 +33,12 @@ fn is_value_set(v: u32) -> bool {
 pub fn given_string(givens: &Givens) -> String {
     let mut s = String::new();
     s.reserve(81);
-    for i in 0..81 {
-        if givens[i] == 0 {
+    for &given in givens.iter() {
+        if given == 0 {
             s.push('.');
         } else {
-            assert!(givens[i] <= 9);
-            s.push((givens[i] + '0' as u8) as char);
+            assert!(given <= 9);
+            s.push((given + b'0') as char);
         }
     }
     s
@@ -48,6 +49,12 @@ pub struct Board {
     cells: Vec<u32>,
     singles: Vec<usize>,
     num_set_cells: usize,
+}
+
+impl Default for Board {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Board {
@@ -63,6 +70,9 @@ impl Board {
         let mut board = Board::new();
         let mut value = 1;
         for &i in indices {
+            if board.cells[i as usize] & VALUE_SET != 0 {
+                return None;
+            }
             board.set_value(i as usize, value);
             value += 1;
         }
@@ -73,12 +83,9 @@ impl Board {
 
     pub fn from_givens(givens: &[u8]) -> Option<Board> {
         let mut board = Self::new();
-        for i in 0..givens.len() {
-            let value = givens[i];
-            if value != 0 {
-                if !board.set_value(i, value as u32) {
-                    return None;
-                }
+        for (i, &value) in givens.iter().enumerate() {
+            if value != 0 && !board.set_value(i, value as u32) {
+                return None;
             }
         }
         board.recreate_singles();
@@ -93,7 +100,7 @@ impl Board {
                 continue;
             }
 
-            let value = c as u8 - '0' as u8;
+            let value = c as u8 - b'0';
             if !board.set_value(i, value as u32) {
                 return None;
             }
@@ -109,7 +116,7 @@ impl Board {
         let mut board_stack: Vec<Self> = Vec::with_capacity(81);
         board_stack.push(self.clone());
 
-        while board_stack.len() > 0 {
+        while !board_stack.is_empty() {
             let mut board = board_stack.pop().unwrap();
 
             let result = board.set_singles();
@@ -159,14 +166,14 @@ impl Board {
     }
 
     pub fn solutions(&self) -> SolutionIterator {
-        SolutionIterator::new(&self)
+        SolutionIterator::new(self)
     }
 
     pub fn solve(&self) -> Option<Board> {
         let mut board_stack: Vec<Self> = Vec::with_capacity(81);
         board_stack.push(self.clone());
 
-        while board_stack.len() > 0 {
+        while !board_stack.is_empty() {
             let mut board = board_stack.pop().unwrap();
 
             let result = board.set_singles();
@@ -211,7 +218,7 @@ impl Board {
         let mut board_stack: Vec<Self> = Vec::with_capacity(81);
         board_stack.push(self.clone());
 
-        while board_stack.len() > 0 {
+        while !board_stack.is_empty() {
             let mut board = board_stack.pop().unwrap();
 
             let result = board.set_singles();
@@ -281,10 +288,10 @@ impl Board {
 
     pub fn givens(&self) -> Givens {
         let mut givens: Givens = [0; 81];
-        for i in 0..81 {
+        for (i, given) in givens.iter_mut().enumerate() {
             if self.cells[i] & VALUE_SET != 0 {
-                givens[i] = get_value(self.cells[i]) as u8;
-                assert!(givens[i] <= 9);
+                *given = get_value(self.cells[i]) as u8;
+                assert!(*given <= 9);
             }
         }
 
@@ -398,7 +405,7 @@ impl Board {
 
     pub fn set_naked_singles(&mut self) -> LogicResult {
         let mut changed = false;
-        while self.singles.len() > 0 {
+        while !self.singles.is_empty() {
             let index = self.singles.pop().unwrap();
 
             assert!(self.cells[index] & VALUE_SET == 0);
@@ -512,16 +519,19 @@ impl Board {
             }
         }
     }
+}
 
-    pub fn to_string(&self) -> String {
-        let mut chars = ['.'; 81];
-        for i in 0..81 {
-            if is_value_set(self.cells[i]) {
-                chars[i] = (get_value(self.cells[i]) as u8 + '0' as u8) as char;
+impl fmt::Display for Board {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        for &value in self.cells.iter() {
+            if is_value_set(value) {
+                write!(f, "{}", get_value(value))?;
+            } else {
+                write!(f, ".")?;
             }
         }
-
-        chars.iter().collect()
+        
+        Ok(())
     }
 }
 
@@ -542,7 +552,7 @@ impl Iterator for SolutionIterator {
     type Item = Board;
 
     fn next(&mut self) -> Option<Self::Item> {
-        while self.board_stack.len() > 0 {
+        while !self.board_stack.is_empty() {
             let mut board = self.board_stack.pop().unwrap();
 
             let result = board.set_singles();
