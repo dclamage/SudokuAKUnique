@@ -4,7 +4,7 @@
 
 This project uses a "gauntlet" approach and an essential solution list to find all ways to give 8 givens to solve uniquely as an anti-knight Sudoku.
 
-Anti-knight Sudoku follows Classic Sudoku rules, but also digits cannot be the same when they are a knight's move (as in chess) apart. From any given cell, this is up to 8 relative locations: (-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 2).
+Anti-knight Sudoku follows Classic Sudoku rules, but also digits cannot be the same when they are a knight's move (as in chess) apart. From any given cell, this is up to 8 relative locations: (-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1).
 
 ## Essential Solution List
 
@@ -36,11 +36,15 @@ There are exactly `4 * 8 * 9! = 11,612,160` ways to have 8 givens solve uniquely
 Here is the list of 4 grids:
 
 ```
-................1.....................2.......3.4.......5.6.......7.........8....
-..........................................1.....2.3.4...5.6.7.......8............
-..........................................1.....2.3.....4.5.6.7.....8............
-..........................................1.....2.3.....4.5.6.7.......8..........
+............1.......2.3.4...5.6.7.....8..........................................
+............1.....2.3.4.5.....6.7.....8..........................................
+..........1.......2.3.4.5.....6.7.....8..........................................
+....1.........2.......3.4.......5.6.......7.....................8................
 ```
+
+Each of the `C(81, 8) = 32,164,253,550` placements is tested once per orbit under the 8 rotations and reflections, which is `4,020,742,344` patterns. The search reports one representative per orbit, chosen as the smallest occupancy mask; earlier versions of this program chose the largest, so the four grids above are rotations/reflections of the ones originally published rather than the same strings. `3,517,434` patterns turn out to have no solution at all.
+
+A full run takes about **3 minutes** on an RTX 4090.
 
 ## Building
 
@@ -77,6 +81,18 @@ cargo build --release
 ```
 cargo run --release
 ```
+
+The host only hands the GPU ranges of integers; the combinations themselves are generated on the device. Useful flags:
+
+| flag | effect |
+| --- | --- |
+| `--verbose` | per-stage pattern counts and timings |
+| `--batches N` | stop after N batches (partial result) |
+| `--skip N` | start at batch N (partial result) |
+
+On start-up the program scores sampled patterns against slices of the solution list on both the GPU and the CPU and refuses to run if they disagree.
+
+Results are written to `ak_unique.txt`, which is truncated on each run.
 
 ## License
 
