@@ -1,4 +1,7 @@
 pub mod board;
+pub mod generate;
+
+use generate::Solution;
 
 use cust::function::{BlockSize, GridSize};
 use cust::memory::{DeviceBuffer, DeviceSliceIndex};
@@ -49,6 +52,8 @@ fn cells_of(grid: &str) -> Vec<u8> {
         .map(|(i, _)| i as u8)
         .collect()
 }
+
+const SOLUTIONS_FILE: &str = "ak_solutions.txt";
 
 static PTX: &str = include_str!("../cuda/kernel.ptx");
 
@@ -212,38 +217,52 @@ pub fn cells_to_string(cells: &[u8]) -> String {
 // Solution list
 // ---------------------------------------------------------------------------
 
-/// Reads the solution list and returns it transposed: cell-major, so that
-/// `boards[cell * num_boards + board]` puts consecutive boards in
-/// consecutive bytes. That is what makes the counting kernel's loads
-/// coalesce. Digits are stored as 0..=8.
-fn read_boards(path: &str, seed: u64) -> Result<(Vec<u8>, u32), Box<dyn Error>> {
+/// Reads a solution list from disk. Digits are stored as 0..=8.
+fn read_solutions(path: &str) -> Result<Vec<Solution>, Box<dyn Error>> {
     let raw = std::fs::read(path)?;
     let line_len = DIGITS_PER_SOLUTION + 1;
-    let num_boards = (raw.len() / line_len) as u32;
-    if num_boards == 0 {
+    let count = raw.len() / line_len;
+    if count == 0 {
         return Err(format!("{path} contains no solutions").into());
     }
+
+    let mut out = Vec::with_capacity(count);
+    for (i, chunk) in raw.chunks_exact(line_len).enumerate() {
+        let mut grid = [0u8; DIGITS_PER_SOLUTION];
+        for (c, &ch) in chunk[..DIGITS_PER_SOLUTION].iter().enumerate() {
+            if !(b'1'..=b'9').contains(&ch) {
+                return Err(format!("{path}: bad digit {ch:?} in solution {i}").into());
+            }
+            grid[c] = ch - b'1';
+        }
+        out.push(grid);
+    }
+
+    Ok(out)
+}
+
+/// Lays the solution list out cell-major, so that
+/// `boards[cell * num_boards + board]` puts consecutive boards in consecutive
+/// bytes. That is what makes the counting kernel's loads coalesce.
+fn transpose(solutions: &[Solution], seed: u64) -> (Vec<u8>, u32) {
+    let n = solutions.len();
 
     // Shuffle so the cheap early stages see a representative sample. A fixed
     // seed keeps runs reproducible; the final stage covers every board
     // regardless, so the answer does not depend on the order.
-    let mut order: Vec<u32> = (0..num_boards).collect();
+    let mut order: Vec<u32> = (0..n as u32).collect();
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
     order.shuffle(&mut rng);
 
-    let n = num_boards as usize;
     let mut boards = vec![0u8; DIGITS_PER_SOLUTION * n];
-    for (b, &src_idx) in order.iter().enumerate() {
-        let line = &raw[src_idx as usize * line_len..src_idx as usize * line_len + DIGITS_PER_SOLUTION];
-        for (c, &ch) in line.iter().enumerate() {
-            if !(b'1'..=b'9').contains(&ch) {
-                return Err(format!("{path}: bad digit {ch:?} in solution {src_idx}").into());
-            }
-            boards[c * n + b] = ch - b'1';
+    for (b, &src) in order.iter().enumerate() {
+        let grid = &solutions[src as usize];
+        for c in 0..DIGITS_PER_SOLUTION {
+            boards[c * n + b] = grid[c];
         }
     }
 
-    Ok((boards, num_boards))
+    (boards, n as u32)
 }
 
 // ---------------------------------------------------------------------------
@@ -317,6 +336,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     // `--batches N` stops after N batches. Useful for timing a run before
     // committing to the whole space; the result is then partial.
     let verbose = std::env::args().any(|a| a == "--verbose");
+    // The solution list can be generated instead of downloaded. `--generate`
+    // forces that even when the file is present; `--check-list` does both and
+    // requires them to be identical.
+    let force_generate = std::env::args().any(|a| a == "--generate");
+    let check_list = std::env::args().any(|a| a == "--check-list");
     // `--skip N` starts at batch N. Only useful for sampling the cost of the
     // run at different points; the result is then partial.
     let skip_batches: u64 = std::env::args()
@@ -333,12 +357,44 @@ fn main() -> Result<(), Box<dyn Error>> {
     let rotations = rotation_table();
     let total = total_combinations(&binom);
 
-    println!("Reading the solution list...");
-    let read_start = Instant::now();
-    let (boards_host, num_boards) = read_boards("ak_solutions.txt", 0x5EED)?;
+    let list_start = Instant::now();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let have_file = std::path::Path::new(SOLUTIONS_FILE).exists();
+
+    let solutions = if check_list {
+        println!("Generating the solution list and comparing it against {SOLUTIONS_FILE}...");
+        let generated = generate::essential_solutions(threads);
+        let from_file = read_solutions(SOLUTIONS_FILE)?;
+        let (mut a, mut b) = (generated.clone(), from_file);
+        a.sort_unstable();
+        b.sort_unstable();
+        if a != b {
+            return Err(format!(
+                "generated list ({} solutions) differs from {SOLUTIONS_FILE} ({} solutions)",
+                a.len(),
+                b.len()
+            )
+            .into());
+        }
+        println!("Identical: {} solutions.", generated.len());
+        generated
+    } else if force_generate || !have_file {
+        if !have_file && !force_generate {
+            println!("No {SOLUTIONS_FILE} found; generating the solution list...");
+        } else {
+            println!("Generating the solution list...");
+        }
+        generate::essential_solutions(threads)
+    } else {
+        println!("Reading {SOLUTIONS_FILE}...");
+        read_solutions(SOLUTIONS_FILE)?
+    };
+
+    let (boards_host, num_boards) = transpose(&solutions, 0x5EED);
+    drop(solutions);
     println!(
-        "Read and transposed {num_boards} solutions in {:?}",
-        read_start.elapsed()
+        "{num_boards} solutions ready in {:?} ({threads} threads)",
+        list_start.elapsed()
     );
 
     let _ctx = cust::quick_init()?;
