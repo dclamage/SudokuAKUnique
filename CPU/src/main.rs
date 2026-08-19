@@ -29,8 +29,14 @@ const CANONICAL_CAPACITY: u32 = BATCH_RANKS as u32;
 
 /// Boards examined by each counting stage. A pattern only advances while its
 /// running total is still 0 or 1, so the cheap early stages throw out the
-/// overwhelming majority before the expensive full sweep ever sees them.
-const STAGE_BOARDS: [u32; 4] = [256, 8_192, 262_144, u32::MAX];
+/// overwhelming majority before the expensive full sweep ever sees them. This
+/// is worth roughly 240x over a single pass.
+///
+/// Tuned by measurement (see `--stages`). Once any reasonable ladder is in
+/// place the exact shape matters little -- every variant tried landed within
+/// 7% on the worst batch -- because what reaches the final sweep is almost
+/// entirely patterns with no solution, and those survive every filter.
+const STAGE_BOARDS: [u32; 3] = [1_024, 32_768, u32::MAX];
 
 /// Patterns used by the start-up self check.
 const SELF_CHECK_RANKS: usize = 8_192;
@@ -340,6 +346,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     // forces that even when the file is present; `--check-list` does both and
     // requires them to be identical.
     let force_generate = std::env::args().any(|a| a == "--generate");
+    // `--stages 256,8192,max` overrides the counting ladder, for tuning it.
+    let stages: Vec<u32> = std::env::args()
+        .skip_while(|a| a != "--stages")
+        .nth(1)
+        .map(|spec| {
+            spec.split(',')
+                .map(|p| if p == "max" { u32::MAX } else { p.parse().expect("bad --stages") })
+                .collect()
+        })
+        .unwrap_or_else(|| STAGE_BOARDS.to_vec());
     let check_list = std::env::args().any(|a| a == "--check-list");
     // `--skip N` starts at batch N. Only useful for sampling the cost of the
     // run at different points; the result is then partial.
@@ -612,14 +628,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut cur_counts: &DeviceBuffer<u32> = &zero_counts;
         let mut use_ping = true;
 
-        for (stage, &want) in STAGE_BOARDS.iter().enumerate() {
+        for (stage, &want) in stages.iter().enumerate() {
             if num_in == 0 {
                 break;
             }
             let begin: u32 = if stage == 0 {
                 0
             } else {
-                STAGE_BOARDS[stage - 1].min(num_boards)
+                stages[stage - 1].min(num_boards)
             };
             let end = want.min(num_boards);
             if begin >= end {

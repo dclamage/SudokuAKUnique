@@ -92,6 +92,7 @@ The host only hands the GPU ranges of integers; the combinations themselves are 
 | `--verbose` | per-stage pattern counts and timings |
 | `--generate` | generate the solution list even if `ak_solutions.txt` exists |
 | `--check-list` | generate *and* read the file, and require them to match |
+| `--stages A,B,max` | override the counting ladder (for tuning) |
 | `--batches N` | stop after N batches (partial result) |
 | `--skip N` | start at batch N (partial result) |
 
