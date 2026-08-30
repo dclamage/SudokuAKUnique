@@ -1,2 +1,4 @@
 .vscode
 GPU/kernel.ptx
+CPU/*.bak.txt
+CPU/squish_solutions.txt
