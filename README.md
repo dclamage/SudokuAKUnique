@@ -42,6 +42,49 @@ Here is the list of 4 grids:
 ..........................................1.....2.3.....4.5.6.7.......8..........
 ```
 
+## Disjoint Groups
+
+**37,066 of 8,490,104** essential anti-knight solutions (0.43658%) satisfy
+Disjoint Groups. Each position within a 3×3 box, such as the upper-left
+corner, must contain the digits 1 through 9 across the nine boxes.
+Restoring digit labels gives **37,066 × 9! = 13,450,510,080** completed grids.
+
+| Groups containing all nine digits | Solutions with first row fixed |
+|---:|---:|
+| 0 | 1,899,032 |
+| 1 | 4,533,240 |
+| 2 | 855,988 |
+| 3 | 867,120 |
+| 4 | 0 |
+| 5 | 297,658 |
+| 6–8 | 0 |
+| 9 | 37,066 |
+
+The 37,066 solutions form **4,722 classes** under rotations, reflections,
+and digit relabeling. Following [SudokuAK's minlex convention](https://github.com/dclamage/SudokuAK/blob/a84b725/src/lib.rs),
+renumber each orientation in first-row order and keep the lexicographically
+smallest grid. If `s` of the eight transformations return that grid, its
+class contains `8/s` distinct normalized grids. The counts reconcile as
+11 × 2 + 161 × 4 + 4,550 × 8 = 37,066.
+
+### Reproduce the counts
+
+Extract `ak_solutions.txt` from the archive linked above. Its archive SHA-256
+is `c8c6c6ddd028c0d5c4b0d9c0dd1b63feeef9bb994d84942ab53b1fb2e7f2919a`.
+The scanner checks each solution, strict sort order, list size, and the
+weighted sum of class sizes.
+
+```sh
+c++ -std=c++17 -O3 disjoint.cpp -o /tmp/disjoint
+/tmp/disjoint ak_solutions.txt
+```
+
+An independent check needs only Python 3. Run `python3 disjoint.py` to
+reproduce 37,066 without the list. It enumerates legal placements for
+one digit, then selects one placement per digit with no overlap. Nine
+placements cover all 81 cells. Fixing the first row assigns each placement
+to its digit, so each completed grid is counted once.
+
 ## Building
 
 There are two projects in this repo, in the CPU and GPU folders.
