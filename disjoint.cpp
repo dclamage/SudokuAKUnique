@@ -1,7 +1,10 @@
 // Read the essential solution list in strictly increasing order.
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <fstream>
+#include <map>
+#include <tuple>
 #include <iostream>
 #include <string>
 
@@ -54,6 +57,76 @@ int canonical_orbit_size(const string& grid) {
     return 8 / fixed;
 }
 
+// Within each band, are the rows the three rotations by multiples of
+// three cells? Swap the strides to check stacks instead.
+bool cyclic_bands(const string& g, int row, int col) {
+    for (int r : {0, 3, 6}) {
+        int shift = g[(r + 1) * row] == g[r * row + 3 * col] ? 3 : 6;
+        for (int c = 0; c < 9; ++c) {
+            if (g[(r + 1) * row + c * col] != g[r * row + (c + shift) % 9 * col] ||
+                g[(r + 2) * row + c * col] != g[r * row + (c + 9 - shift) % 9 * col])
+                return false;
+        }
+    }
+    return true;
+}
+
+bool anti_king(const string& g) {
+    for (int i = 9; i < 81; ++i)
+        if ((i % 9 > 0 && g[i] == g[i - 10]) ||
+            (i % 9 < 8 && g[i] == g[i - 8])) return false;
+    return true;
+}
+
+// Each bit index is itself a nine-bit digit mask. A triple survives
+// precisely when at least one of its three digits occurs in every square.
+struct GlobalCounts {
+    using Masks = bitset<512>;
+    array<Masks, 512> hits{};
+    // Key: surviving triples, unordered entropy partitions, anti-king.
+    map<tuple<int, int, bool>, array<int, 3>> counts;
+
+    GlobalCounts() {
+        for (int t = 0; t < 512; ++t)
+            if (Masks(t).count() == 3)
+                for (int s = 0; s < 512; ++s)
+                    hits[s][t] = (s & t) != 0;
+    }
+
+    void add(const string& g, bool disjoint) {
+        Masks possible = hits[511];
+        auto bit = [&](int i) { return 1 << (g[i] - '1'); };
+        for (int r = 0; r < 8 && possible.any(); ++r)
+            for (int i = 9 * r; i < 9 * r + 8 && possible.any(); ++i)
+                possible &= hits[bit(i) | bit(i + 1) | bit(i + 9) | bit(i + 10)];
+
+        int partitions = 0;
+        if (possible.count() >= 3) {
+            for (int a = 1; a < 512; ++a) {
+                if (!possible[a]) continue;
+                for (int b = a + 1; b < 512; ++b) {
+                    int c = 511 ^ (a | b);
+                    if (!(a & b) && possible[b] && b < c && possible[c])
+                        ++partitions;
+                }
+            }
+        }
+        auto& row = counts[{int(possible.count()), partitions, anti_king(g)}];
+        ++row[0];
+        row[1] += disjoint;
+        row[2] += cyclic_bands(g, 9, 1) || cyclic_bands(g, 1, 9);
+    }
+
+    void print() const {
+        cout << "Triples Partitions AntiKing Grids Disjoint Cyclic\n";
+        for (const auto& [key, row] : counts) {
+            auto [triples, partitions, king] = key;
+            cout << triples << ' ' << partitions << ' ' << king << ' '
+                 << row[0] << ' ' << row[1] << ' ' << row[2] << '\n';
+        }
+    }
+};
+
 int main(int argc, char** argv) {
     if (argc != 2) {
         cerr << "Usage: disjoint ak_solutions.txt\n";
@@ -63,6 +136,7 @@ int main(int argc, char** argv) {
     array<int, 10> histogram{};
     array<int, 9> orbits{};
     string grid, previous;
+    GlobalCounts global;
     int total = 0;
     while (getline(input, grid)) {
         if (!grid.empty() && grid.back() == '\r') grid.pop_back();
@@ -74,6 +148,7 @@ int main(int argc, char** argv) {
         ++total;
         ++histogram[k];
         if (k == 9) ++orbits[canonical_orbit_size(grid)];
+        global.add(grid, k == 9);
         previous = grid;
     }
     int weighted = 0;
@@ -86,4 +161,5 @@ int main(int argc, char** argv) {
         cout << k << " groups: " << histogram[k] << '\n';
     for (int n : {1, 2, 4, 8})
         cout << "Orbits of size " << n << ": " << orbits[n] << '\n';
+    global.print();
 }
